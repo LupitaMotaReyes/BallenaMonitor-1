@@ -45,22 +45,11 @@ constexpr float EMG_DC_TAU_S = 0.5f;          // solo para medir el nivel DC (es
 
 // ---- Deteccion ------------------------------------------------------------
 constexpr float EMG_DEFAULT_THRESHOLD_MV = 30.0f;  // umbral inicial = UMBRAL_MIN del codigo del equipo (mV RMS)
-// Umbral de apagado (histeresis):
-//   con CAL: reposo + EMG_RELEASE_FRACTION x (umbral - reposo)  -> siempre queda ARRIBA del reposo,
-//            asi la activacion se apaga en cuanto la mano se relaja (antes umbral x 0.7 podia quedar
-//            casi igual al reposo: la tortuga tardaba en parar y la siguiente repeticion no se contaba)
-//   sin CAL: umbral x EMG_RELEASE_RATIO (como antes)
-constexpr float EMG_RELEASE_RATIO = 0.7f;
-constexpr float EMG_RELEASE_FRACTION = 0.6f;
-constexpr uint32_t EMG_MIN_ON_MS = 120;     // debe superar el umbral este tiempo para activar (antes 200)
-constexpr uint32_t EMG_MIN_OFF_MS = 80;     // debe bajar del umbral de apagado este tiempo para desactivar (antes 200)
+constexpr float EMG_RELEASE_RATIO = 0.7f;   // se apaga por debajo de umbral x 0.7 (histeresis)
+constexpr uint32_t EMG_MIN_ON_MS = 200;     // debe superar el umbral este tiempo para activar (TIEMPO_MIN)
+constexpr uint32_t EMG_MIN_OFF_MS = 200;    // debe bajar del umbral de apagado este tiempo para desactivar
 // Calibracion: umbral = reposo + EMG_CAL_FRACTION x (maximo - reposo)
-//   0.20 = basta 20 % de la fuerza que el nino hizo en CAL (antes 0.30). Mas chico = mas sensible.
-constexpr float EMG_CAL_FRACTION = 0.20f;
-// CAL es valida si maximo > reposo x EMG_CAL_MIN_RATIO y maximo - reposo > EMG_CAL_MIN_DIFF_MV
-// (antes x2 y 5 mV: con ninos fallaba y se quedaba el umbral anterior, el de un adulto)
-constexpr float EMG_CAL_MIN_RATIO = 1.3f;
-constexpr float EMG_CAL_MIN_DIFF_MV = 3.0f;
+constexpr float EMG_CAL_FRACTION = 0.30f;
 
 // Escala de la barra en pantalla (mV RMS que llenan la barra al 100 %)
 constexpr float EMG_DISPLAY_FULL_MV = 400.0f;
@@ -100,8 +89,6 @@ EmgCalState emgCalibrationUpdate();  // llamar UNA vez por loop(); devuelve el e
 EmgCalState emgCalibrationState();   // solo consulta (no avanza)
 uint32_t emgCalibrationRemainingMs();
 float emgCalRestMv();
-// Umbral de apagado actual (mV), ver EMG_RELEASE_FRACTION
-float emgReleaseMv();
 float emgCalMaxMv();
 // Maximo de la ultima calibracion exitosa (se guarda en memoria). 0 = nunca calibrado.
 // Sirve como referencia de contraccion maxima (MVC) para expresar la activacion en %.

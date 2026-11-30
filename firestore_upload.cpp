@@ -36,12 +36,6 @@ static void setMsg(const char *m) {
   message[sizeof(message) - 1] = 0;
 }
 
-// Red propia del espejo (PERLA-Ballena, BallenaMonitor.ino). Con esa red encendida la pantalla tiene que
-// estar en el canal de ESP-NOW y en el canal del hotspot a la vez, y la conexion al hotspot falla.
-// Por eso se apaga mientras se usa el hotspot y se vuelve a encender al terminar.
-// (weak: si el sketch no tiene espejo Wi-Fi, no hace nada)
-__attribute__((weak)) void espejoWifiPausa(bool) {}
-
 static char ssidUsed[33] = FIRESTORE_WIFI_SSID;
 static char failReason[64] = "";
 
@@ -171,8 +165,6 @@ static bool resolveHost(const char *host, IPAddress &out) {
 static void task(void *arg) {
   Job job = (Job)(uintptr_t)arg;
 
-  espejoWifiPausa(true);
-
   if (job == JOB_CLOCK) {
     if (wifiConnect(WIFI_TIMEOUT_BOOT_MS)) {
       bool ok = ntpSync();
@@ -182,7 +174,6 @@ static void task(void *arg) {
                     FIRESTORE_WIFI_SSID);
     }
     wifiRelease();
-    espejoWifiPausa(false);
     busy = false;
     vTaskDelete(nullptr);
     return;
@@ -192,7 +183,6 @@ static void task(void *arg) {
   Serial.printf("[NUBE] Conectando a '%s'...\n", FIRESTORE_WIFI_SSID);
   if (!wifiConnect(WIFI_TIMEOUT_UPLOAD_MS)) {
     wifiRelease();
-    espejoWifiPausa(false);
     unsent = true;
     char b[160];
     snprintf(b, sizeof(b), LV_SYMBOL_WARNING " Sin Wi-Fi: %s\nENVIAR otra vez = reintentar",
@@ -264,7 +254,6 @@ static void task(void *arg) {
     if (code != 200 && code != 201) vTaskDelay(pdMS_TO_TICKS(1500));
   }
   wifiRelease();
-  espejoWifiPausa(false);
 
   if (code == 200 || code == 201) {
     unsent = false;

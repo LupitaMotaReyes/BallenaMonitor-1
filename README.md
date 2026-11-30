@@ -113,7 +113,7 @@ En todas las pantallas (creados por código, detrás del panel EMG y del panel d
 - **Botón de volumen**: abre una ventana con volumen general y volumen de la música. Se guarda en memoria. El 100 % en pantalla es el **70 % real** (`VOL_REAL_MAX`): más arriba el amplificador calienta la pantalla.
 
 En MODO JUEGO y REHABILITACIÓN:
-- **Panel EMG** (se puede arrastrar): barra RMS, umbral `−`/`+`, **CAL** (3 s relajado + 3 s apretando → umbral = reposo + 20 % de la diferencia; se apaga en reposo + 60 % del camino al umbral). Hacer CAL con cada niño al empezar. Tocarlo muestra la gráfica de 5 s.
+- **Panel EMG** (se puede arrastrar): barra RMS, umbral `−`/`+`, **CAL** (3 s relajado + 3 s apretando → umbral = reposo + 30 % de la diferencia). Tocarlo muestra la gráfica de 5 s.
 - **Flechas ▲▼** para mover la tortuga a mano (demostraciones).
 
 Seguridad: sin datos de la EMG en 300 ms la señal se toma como cero; la tortuga se detiene sola si no recibe órdenes en 300 ms; en PAUSA no se mueve. Paro de emergencia: botón rojo que corta la pila (ver *Conexiones*). También existe un paro por software (`ESTOP_PIN`, apagado).
@@ -132,7 +132,7 @@ Seguridad: sin datos de la EMG en 300 ms la señal se toma como cero; la tortuga
 | | `ESPEJO_USB`, `ESPEJO_WIFI` | Espejo y toque desde la computadora por cable / por Wi-Fi (`false` = apagado) |
 | | `ESPEJO_WIFI_SSID`, `ESPEJO_WIFI_PASS` | Red propia del espejo sin cable (canal 1, el mismo de ESP-NOW) |
 | `emg.h` | `EMG_REMOTE` | `true` = la señal llega del ESP32 EMG por ESP-NOW |
-| | `EMG_DEFAULT_THRESHOLD_MV`, `EMG_MIN_ON_MS`, `EMG_MIN_OFF_MS`, `EMG_CAL_FRACTION`, `EMG_RELEASE_FRACTION`, `EMG_CAL_MIN_RATIO` | Umbral inicial (30 mV), tiempo para activar (120 ms) y para parar (80 ms), fracción de CAL (0.20, más chico = más sensible), apagado entre reposo y umbral (0.6), CAL válida si máximo > reposo × 1.3 |
+| | `EMG_DEFAULT_THRESHOLD_MV`, `EMG_MIN_ON_MS`, `EMG_CAL_FRACTION` | Umbral inicial (30 mV), tiempo mínimo (200 ms), fracción de CAL |
 | `secrets.h` (no está en GitHub) | `FIRESTORE_WIFI_SSID/PASS` | Hotspot que usa ENVIAR |
 | `firestore_upload.h` | `FIRESTORE_PROJECT_ID`, `FIRESTORE_COLLECTION` | Proyecto y colección de Firestore |
 | `EMG_Emisor/EMG_Emisor.ino` | `EMG_PIN` | Entrada del circuito EMG (GPIO35) |
@@ -164,7 +164,6 @@ copy secrets.example.h secrets.h     # luego editar secrets.h
 - El hotspot debe ser de **2.4 GHz** (en iPhone: activar *Maximizar compatibilidad*).
 - Sin `secrets.h` el programa compila igual (con un aviso), pero ENVIAR no se podrá conectar.
 - Cada integrante pone su propio hotspot en su `secrets.h`.
-- Si falla, el aviso dice por qué: *No se ve la red* (hotspot apagado, en 5 GHz o con otro nombre), *revisar contraseña*, o *Error al enviar (−100 = sin DNS / −101 = sin conexión segura / 4xx = Firestore rechazó)*. Más detalle en el Serial Monitor (`[NUBE] ...`).
 
 ## Espejo en la computadora
 
@@ -174,7 +173,7 @@ Para ver la pantalla en grande (presentaciones, videos, capturas para el reporte
 1. En la computadora o el celular, conectarse a la red **`PERLA-Ballena`** (contraseña `perla2026`).
 2. Abrir **http://192.168.4.1** en el navegador. Se conecta solo.
 - Mientras tanto esa computadora no tiene internet (está en la red de la ballena).
-- Durante **ENVIAR** (y unos segundos al encender) la red `PERLA-Ballena` se apaga para que la pantalla pueda conectarse al hotspot; la imagen se corta y vuelve sola.
+- Durante **ENVIAR** (y unos segundos al encender) la imagen se corta y vuelve sola.
 - Un navegador a la vez. Red, contraseña y encendido: `ESPEJO_WIFI`, `ESPEJO_WIFI_SSID`, `ESPEJO_WIFI_PASS`.
 - Si se cambia `tools/espejo.html`, correr `python tools/web_a_h.py` para actualizar `espejo_web.h` y volver a subir.
 

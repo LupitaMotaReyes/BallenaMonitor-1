@@ -35,14 +35,6 @@ static float peakMv = 0;                 // pico de RMS (para el log de cada act
 static volatile float blockPeakMv = 0;   // pico |senal filtrada| (Pico_mV del plotter)
 static volatile float thresholdMv = EMG_DEFAULT_THRESHOLD_MV;
 static float savedMvcMv = 0;  // maximo de la ultima calibracion OK (MVC)
-static float savedRestMv = 0; // reposo de la ultima calibracion OK (0 = sin CAL)
-
-// Umbral de apagado: con CAL queda entre el reposo y el umbral (ver EMG_RELEASE_FRACTION en emg.h)
-static float releaseFor(float thrOn) {
-  float rest = savedRestMv;
-  if (rest > 0 && rest < thrOn) return rest + EMG_RELEASE_FRACTION * (thrOn - rest);
-  return thrOn * EMG_RELEASE_RATIO;
-}
 
 // ---- Estado interno del procesamiento (solo lo toca el timer) ---------------
 static float dcMean = -1;
@@ -95,7 +87,7 @@ static void emgSampleCb(void *) {
 
   // 5) Estado con histeresis y tiempo minimo (despues del calentamiento)
   float thrOn = thresholdMv;
-  float thrOff = releaseFor(thrOn);
+  float thrOff = thrOn * EMG_RELEASE_RATIO;
   uint32_t now = millis();
   if (nSamples > WARMUP_SAMPLES) {
     if (!activeState) {
@@ -154,7 +146,7 @@ void emgRemoteCountSeq(uint8_t seq) {
 void emgRemoteFeed(float rmsMv, float pkMv, float inputMv, bool saturated, bool warming) {
   uint32_t now = millis();
   float thrOn = thresholdMv;
-  float thrOff = releaseFor(thrOn);
+  float thrOff = thrOn * EMG_RELEASE_RATIO;
 
   portENTER_CRITICAL(&emgMux);
   if (warming) {
@@ -213,7 +205,6 @@ void emgBegin() {
   // "thr2": umbral de la cadena nueva (el de la version anterior no es comparable)
   thresholdMv = prefs.getFloat("thr2", EMG_DEFAULT_THRESHOLD_MV);
   savedMvcMv = prefs.getFloat("mvc2", 0);
-  savedRestMv = prefs.getFloat("rest2", 0);
 
   if (EMG_REMOTE) {
     // La senal la manda el ESP32 EMG por ESP-NOW (ver motor_protocol.h / EmgMsg)
@@ -331,16 +322,14 @@ EmgCalState emgCalibrationUpdate() {
       if (rms > calMax) calMax = rms;
       if (el >= CAL_SQUEEZE_MS) {
         // Debe haber una diferencia clara entre reposo y contraccion
-        if (calMax > calRest * EMG_CAL_MIN_RATIO && calMax - calRest > EMG_CAL_MIN_DIFF_MV) {
+        if (calMax > calRest * 2.0f && calMax - calRest > 5.0f) {
           float thr = calRest + EMG_CAL_FRACTION * (calMax - calRest);
           emgSetThreshold(thr);
           savedMvcMv = calMax;
           prefs.putFloat("mvc2", calMax);
-          savedRestMv = calRest;
-          prefs.putFloat("rest2", calRest);
           calState = CAL_DONE;
-          Serial.printf("[CAL] OK: reposo %.1f mV, maximo %.1f mV -> umbral %.1f mV, apagado %.1f mV\n",
-                        (double)calRest, (double)calMax, (double)thr, (double)releaseFor(thr));
+          Serial.printf("[CAL] OK: reposo %.1f mV, maximo %.1f mV -> umbral %.1f mV\n",
+                        (double)calRest, (double)calMax, (double)thr);
         } else {
           calState = CAL_FAILED;
           Serial.printf("[CAL] FALLO: reposo %.1f mV, maximo %.1f mV (sin diferencia clara). Revisar electrodos.\n",
@@ -368,7 +357,6 @@ uint32_t emgCalibrationRemainingMs() {
 }
 
 float emgCalRestMv() { return calRest; }
-float emgReleaseMv() { return releaseFor(thresholdMv); }
 float emgCalMaxMv() { return calMax; }
 float emgMvcMv() { return savedMvcMv; }
 
@@ -402,9 +390,8 @@ void emgSerialUpdate() {
         Serial.printf("[EMG] REMOTO: enlace %s, mensajes %lu, perdidos %lu\n", emgRemoteLinkOk() ? "OK" : "SIN DATOS",
                       (unsigned long)s.sampleCount, (unsigned long)emgRemoteLost());
       }
-      Serial.printf("[EMG] pin GPIO%d entrada=%d mV rms=%.1f mV umbral=%.1f mV apagado=%.1f mV reposo CAL=%.1f mV activo=%d saturado=%d muestras=%lu\n",
-                    EMG_PIN, s.rawCounts, (double)s.rmsMv, (double)emgThreshold(), (double)emgReleaseMv(),
-                    (double)savedRestMv, s.active, s.saturated,
+      Serial.printf("[EMG] pin GPIO%d entrada=%d mV rms=%.1f mV umbral=%.1f mV activo=%d saturado=%d muestras=%lu\n",
+                    EMG_PIN, s.rawCounts, (double)s.rmsMv, (double)emgThreshold(), s.active, s.saturated,
                     (unsigned long)s.sampleCount);
       Serial.println("[EMG] p = plot on/off | c = calibrar | t120 = umbral 120 mV | ? = estado");
     }
