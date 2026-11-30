@@ -29,10 +29,9 @@
 #define FIRESTORE_PROJECT_ID "emg-display"
 #define FIRESTORE_COLLECTION "consultas"
 
-// true = al encender, conectarse un momento al hotspot para tomar la hora.
-// false (ahora): mientras busca el hotspot (~12 s) la pantalla cambia de canal y la tortuga y la EMG
-// se desconectan. La hora la da la app ([RELOJ]) y ENVIAR la vuelve a tomar por internet.
-constexpr bool FIRESTORE_SYNC_CLOCK_AT_BOOT = false;
+// true = al encender, conectarse un momento al hotspot para tomar la hora
+// (asi GRABAR ya tiene fecha). Si no hay hotspot, sigue igual (la hora se toma al ENVIAR).
+constexpr bool FIRESTORE_SYNC_CLOCK_AT_BOOT = true;
 
 enum FirestoreState : uint8_t { FS_IDLE, FS_BUSY, FS_OK, FS_FAIL };
 

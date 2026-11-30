@@ -100,7 +100,7 @@ static bool wifiConnect(uint32_t timeoutMs) {
 
 // Regresa al canal de ESP-NOW para que la tortuga y el ESP32 EMG vuelvan a funcionar
 static void wifiRelease() {
-  WiFi.disconnect(false, true);   // true = olvidar el hotspot: asi no se reconecta solo (y cambia el canal)
+  WiFi.disconnect(false, false);
   vTaskDelay(pdMS_TO_TICKS(200));
   // Si la pantalla tiene su red propia (espejo Wi-Fi) con alguien conectado, el canal no se puede
   // cambiar: primero se desconecta a todos (el navegador se vuelve a conectar solo en unos segundos).

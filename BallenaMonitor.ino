@@ -1926,29 +1926,6 @@ void EnviarSession(lv_event_t * e) {
 }
 
 // Muestra el resultado del envio a Firestore cuando termina (lo llama loop)
-// Seguridad del canal: fuera de ENVIAR la pantalla debe estar en el canal de ESP-NOW y sin conexion
-// al hotspot. Si el Wi-Fi se reconecto solo al hotspot (otro canal), la tortuga y la EMG dejan de
-// recibir: aqui se corta esa conexion y se regresa al canal de ESP-NOW. Revisa cada 2 s.
-static void canalEspNowGuardia() {
-    static uint32_t last = 0;
-    if (millis() - last < 2000) return;
-    last = millis();
-    if (firestoreBusy()) return;
-    uint8_t ch = 0;
-    wifi_second_chan_t ch2;
-    esp_wifi_get_channel(&ch, &ch2);
-    bool conectado = WiFi.status() == WL_CONNECTED;
-    if (!conectado && ch == ESPNOW_CHANNEL) return;
-    Serial.printf("[CANAL] Wi-Fi %s, canal %u -> regresando al canal %u de ESP-NOW\n",
-                  conectado ? "conectado al hotspot" : "sin conexion", ch, ESPNOW_CHANNEL);
-    if (conectado) {
-        WiFi.disconnect(false, true);   // true = olvidar la red: no se vuelve a conectar sola
-        vTaskDelay(pdMS_TO_TICKS(100));
-    }
-    esp_err_t e = esp_wifi_set_channel(ESPNOW_CHANNEL, WIFI_SECOND_CHAN_NONE);
-    if (e != ESP_OK) Serial.printf("[CANAL] no se pudo cambiar el canal (error %d)\n", (int)e);
-}
-
 static void firestoreResultUpdate() {
     uint32_t id = firestoreResultId();
     if (id == lastFsResult) return;
@@ -2688,7 +2665,6 @@ void loop() {
     sessionLogLoop();
     if (USAR_BLUETOOTH_APP) bleAppLoop();
     firestoreResultUpdate();   // aviso "Enviado a la app" / error
-    canalEspNowGuardia();      // tortuga y EMG: siempre en el canal de ESP-NOW
     updateGrabarButton();
     updateConnPanel();
 
