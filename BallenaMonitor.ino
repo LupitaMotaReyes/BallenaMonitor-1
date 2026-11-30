@@ -875,6 +875,7 @@ static DNSServer espDns;
 static WiFiServer espWsServer(81);
 static WiFiClient espWsCli;
 static bool espWifiListo = false;
+static volatile bool espWifiPausado = false;   // red apagada mientras ENVIAR usa el hotspot
 static uint8_t *espWsTx = NULL;           // [4 bytes de cabecera WebSocket][paquete], en PSRAM
 static uint16_t *espWsTmp = NULL;         // pixeles antes de comprimir, en PSRAM
 static uint8_t espWsRx[256];
@@ -905,6 +906,33 @@ void espejoWifiBegin() {
     xTaskCreatePinnedToCore(espejoWifiTask, "espejoWifi", 8192, NULL, 1, NULL, 0);
     Serial.printf("[ESPEJO] Wi-Fi: red '%s' → abrir http://%s\n", ESPEJO_WIFI_SSID,
                   WiFi.softAPIP().toString().c_str());
+}
+
+static void espWsCerrar();
+
+// La llama firestore_upload.cpp (tarea "nube") antes y despues de usar el hotspot:
+// con la red PERLA-Ballena encendida la conexion al hotspot falla, asi que se apaga mientras tanto.
+// El navegador del espejo se vuelve a conectar solo cuando la red regresa.
+void espejoWifiPausa(bool pausa) {
+    if (!ESPEJO_WIFI || !espWifiListo) return;
+    if (pausa) {
+        if (espWifiPausado) return;
+        espWifiPausado = true;
+        vTaskDelay(pdMS_TO_TICKS(50));   // la tarea del espejo termina su vuelta y se queda quieta
+        espWsCerrar();
+        WiFi.softAPdisconnect(true);     // AP apagado: solo queda STA (ESP-NOW + hotspot)
+        vTaskDelay(pdMS_TO_TICKS(200));
+        Serial.println("[ESPEJO] Wi-Fi: red apagada mientras se usa el hotspot");
+    } else {
+        if (!espWifiPausado) return;
+        if (!WiFi.softAP(ESPEJO_WIFI_SSID, ESPEJO_WIFI_PASS, ESPNOW_CHANNEL, 0, 2)) {
+            Serial.println("[ESPEJO] Wi-Fi: no se pudo volver a crear la red");
+        } else {
+            WiFi.setSleep(false);
+            Serial.printf("[ESPEJO] Wi-Fi: red '%s' de nuevo encendida\n", ESPEJO_WIFI_SSID);
+        }
+        espWifiPausado = false;
+    }
 }
 
 static bool espWsAbierto = false;   // no usar espWsCli.connected(): a veces da "desconectado" sin estarlo
@@ -1083,6 +1111,10 @@ static void espWsMandar() {
 
 static void espejoWifiTask(void *) {
     for (;;) {
+        if (espWifiPausado) {   // ENVIAR esta usando el hotspot
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
         espDns.processNextRequest();
         espWebAtender();
         espWsAceptar();
