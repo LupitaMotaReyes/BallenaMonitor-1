@@ -74,7 +74,39 @@ arduino-cli compile -b esp32:esp32:XIAO_ESP32C6 -u -p COMx Tortuga
 
 **IntelliSense de VS Code (opcional).** Si aparecen errores rojos tipo *cannot open source file "lvgl.h"*, generar `.vscode/c_cpp_properties.json` a partir de `build/compile_commands.json` después de compilar una vez, y poner `"arduino.disableIntelliSenseAutoGen": true` en `.vscode/settings.json`. No afecta a la compilación.
 
+<<<<<<< HEAD
 ## Conexiones de la ballena
+=======
+## EMG (directo en la pantalla)
+
+La pantalla lee el circuito EMG y filtra la señal ella misma, sin el ESP32 aparte
+(`EMG_REMOTE = false` en `emg.h`).
+
+| Circuito EMG | WT32-SC01 Plus (conector Extended IO) |
+|---|---|
+| Salida (0–3.1 V) | GPIO10 |
+| GND | GND |
+| Alimentación | 3V3 |
+
+Usa GPIO10: es el único pin de ADC1 del conector, y los de ADC2 (GPIO11–14) no funcionan con Wi-Fi/ESP-NOW.
+Proceso, a 1 kHz: notch 60 Hz → pasa-altas 20 Hz → pasa-bajas 300 Hz → rechazo de artefactos →
+RMS 150 ms → suavizado → umbral con histéresis. Comandos por Serial (115200): `p` = plotter,
+`c` = calibrar, `t30` = umbral 30 mV, `?` = estado.
+
+**Pila de 9 V de la ballena** (`BALLENA_BAT_PIN = 11` en `emg.h`), divisor con 4 resistencias de 62k:
+
+```
++ pila ── 62k ── 62k ── 62k ──┬── GPIO11
+                              └── 62k ── GND ── − pila
+```
+
+GPIO11 es ADC2, así que algunas lecturas fallan con el Wi-Fi encendido: se ignoran y se conserva el último valor bueno.
+Con `?` en el Serial se ve el voltaje medido.
+
+Para volver al ESP32 aparte (`EMG_Emisor/`), cambia a `EMG_REMOTE = true`.
+
+## Nube de colores (MODO JUEGO)
+>>>>>>> 45efd9e7abdce160a6be378e5367478b4158f10c
 
 Vista trasera de la pantalla, con el USB-C a la derecha: el pin ① de cada conector es el de la **izquierda**.
 
