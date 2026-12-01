@@ -1,4 +1,4 @@
-// EMG_Emisor: ESP32 que lee el circuito EMG (pin D33) y manda la senal a la
+// EMG_Emisor: ESP32 que lee el circuito EMG (pin D34) y manda la senal a la
 // pantalla (WT32-SC01 Plus) por ESP-NOW. No necesita cables hacia la pantalla.
 //
 // Es la MISMA cadena del codigo "EMG facial v2" del equipo:
@@ -8,7 +8,7 @@
 // Cada 20 ms manda {RMS, pico, nivel DC, saturado} a la pantalla.
 // La pantalla decide si hay contraccion (umbral, CAL, barra) y mueve la tortuga.
 //
-// Conexiones (iguales que antes): circuito -> 3V3, GND, D33. Alimentacion por USB
+// Conexiones (iguales que antes): circuito -> 3V3, GND, D34. Alimentacion por USB
 // (o 5 V del regulador en VIN y GND).
 //
 // Serial Monitor / Plotter (115200): 'p' = plot on/off (mismo formato del equipo), '?' = estado.
@@ -25,11 +25,7 @@
 #include "motor_protocol.h"
 
 // ---- Configuracion ------------------------------------------------------------
-<<<<<<< HEAD
-constexpr int EMG_PIN = 34;   // D34 (ADC1): funciona con Wi-Fi / ESP-NOW encendido
-=======
-constexpr int EMG_PIN = 33;   // D33 (ADC1): funciona con Wi-Fi / ESP-NOW encendido. Otros validos: 32, 34, 35, 36, 39
->>>>>>> 45efd9e7abdce160a6be378e5367478b4158f10c
+constexpr int EMG_PIN = 34;   // D34 (ADC1): funciona con Wi-Fi / ESP-NOW encendido. Otros validos: 32, 33, 35, 36, 39
 
 // A quien mandar. Broadcast funciona sin saber la MAC de la pantalla.
 // (Opcional) poner la MAC que imprime la pantalla al arrancar: "[PANTALLA] MAC: ..."

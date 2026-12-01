@@ -3,3 +3,4 @@ build/
 desktop.ini
 # datos del hotspot (ver secrets.example.h)
 secrets.h
+bin_emg/

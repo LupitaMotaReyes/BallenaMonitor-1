@@ -6,11 +6,16 @@ Al terminar una sesión la sube a Firestore para la app del fisioterapeuta.
 
 ```
  Electrodos ─▶ Circuito EMG ─▶ ESP32 EMG ──ESP-NOW──▶ Pantalla WT32-SC01 Plus ──ESP-NOW──▶ Tortuga (XIAO ESP32-C6)
-                (AD620,          (EMG_Emisor/:        (este sketch: UI, umbral,                (motor; manda su
-                 filtros)         filtros + RMS)        juego, sonido, sesión)                   batería)
-                                                                │
+                (AD620,          (EMG_Emisor o        (este sketch: UI, umbral,      │         (motor; manda su
+                 filtros)         EMG_Modelo:          juego, sonido, sesión,        │          batería)
+                                  filtros + RMS        prueba del modelo)            │
+                                  [+ modelo])                   │                    └ (escucha) ▶ Burbujas (XIAO ESP32-C6)
+                                                                │                                  (pistola de burbujas)
                                                                 └─ ENVIAR ─▶ hotspot ─▶ Firestore ─▶ app (FlutterFlow)
 ```
+
+Todas las placas tienen su código en este repo: la pantalla (esta carpeta), `EMG_Emisor/`, `Tortuga/` y `Burbujas/`.
+`EMG_Modelo` (el ESP32 de la EMG corriendo el modelo de ML) está en el repo `Machine-Learning-APP` (`firmware/EMG_Modelo`).
 
 ## Carpetas
 
@@ -23,9 +28,11 @@ Al terminar una sesión la sube a Firestore para la app del fisioterapeuta.
 | `secrets.example.h` | Plantilla de `secrets.h` (hotspot de ENVIAR). `secrets.h` no se sube a GitHub |
 | `ble_app.*` | (Opcional, apagado) Bluetooth directo con la app |
 | `ui*.c/h`, `fonts/` | Generados por **SquareLine Studio**: no editarlos a mano |
-| `motor_protocol.h` | Mensajes ESP-NOW. **Debe ser idéntico** en las tres carpetas |
-| `EMG_Emisor/` | ESP32 del circuito EMG (ESP32 DevKit con CH340, entrada en GPIO35): filtros + RMS, manda la envolvente a la pantalla |
-| `Tortuga/` | XIAO ESP32-C6 de la tortuga: motor y batería |
+| `prueba_modelo.*` | Pantalla **PRUEBA DEL MODELO** (botón MODELO): 10 contracciones guiadas, métricas y subida a Firestore (`pruebas_modelo`) |
+| `motor_protocol.h` | Mensajes ESP-NOW. **Debe ser idéntico** en las cuatro carpetas (aquí, `EMG_Emisor/`, `Tortuga/`, `Burbujas/`) |
+| `EMG_Emisor/` | ESP32 del circuito EMG (ESP32 DevKit con CH340, entrada en **D34**): filtros + RMS, manda la envolvente a la pantalla |
+| `Tortuga/` | XIAO ESP32-C6 de la tortuga (`Tortuga.ino`): motor N20 con TB6612FNG, batería y LEDs. `prueba_hardware/`: prueba de LEDs y motor sin ESP-NOW |
+| `Burbujas/` | XIAO ESP32-C6 de la pistola de burbujas (`Burbujas.ino`): escucha en modo promiscuo los comandos que la pantalla manda a la tortuga y hace burbujas mientras avanza (no hay que cambiar la pantalla). `prueba_motor/`: prueba del MOSFET sin ESP-NOW |
 | `extras/` | `lv_conf.h` y `boards.local.txt` (partición de 12 MB) |
 | `espejo_web.h` | La página del espejo por Wi-Fi (generada de `tools/espejo.html`) |
 | `tools/` | `espejo.html` (la pantalla en la computadora, también se puede tocar con el mouse), `web_a_h.py` (`espejo.html` → `espejo_web.h`), `mp3_header.py` (sonidos → `.h`), `nube.py` (máscara de la nube) |
@@ -58,11 +65,23 @@ arduino-cli board list      # ver el puerto (COMx)
 # Pantalla (desde esta carpeta)
 arduino-cli compile -b esp32:esp32:wt32-sc01-plus:PartitionScheme=app12M --build-path build -u -p COMx .
 
-# ESP32 de la EMG
+# ESP32 de la EMG (sin modelo)
 arduino-cli compile -b esp32:esp32:esp32 -u -p COMx EMG_Emisor
 
 # Tortuga
 arduino-cli compile -b esp32:esp32:XIAO_ESP32C6 -u -p COMx Tortuga
+
+# Burbujas
+arduino-cli compile -b esp32:esp32:XIAO_ESP32C6 -u -p COMx Burbujas
+```
+
+**ESP32 de la EMG que no entra solo a modo de carga** (error *"Invalid head of packet (0x00)"*): primero ponerlo en modo
+de carga a mano (mantener **BOOT**, apretar y soltar **EN**, soltar BOOT) y después cargar **sin reiniciarlo**:
+
+```powershell
+arduino-cli compile -b esp32:esp32:esp32 --output-dir bin_emg EMG_Emisor
+& "$env:LOCALAPPDATA\Arduino15\packages\esp32\tools\esptool_py\5.0.0\esptool.exe" --port COMx --baud 115200 `
+    --before no-reset --after hard-reset write-flash 0x0 bin_emg\EMG_Emisor.ino.merged.bin
 ```
 
 - La pantalla necesita **12 MB** de programa (imágenes y sonidos, ~45 %). Con la partición por defecto (3 MB) falla con *"text section exceeds available space"*.
@@ -111,6 +130,22 @@ Bocina ─▶ conector SPK (2 pines, la polaridad no importa)
 En todas las pantallas (creados por código, detrás del panel EMG y del panel de conexión):
 - **Batería de la tortuga** y **batería de la ballena** (`--` = sin datos; rojo < 20 %).
 - **Botón de volumen**: abre una ventana con volumen general y volumen de la música. Se guarda en memoria. El 100 % en pantalla es el **70 % real** (`VOL_REAL_MAX`): más arriba el amplificador calienta la pantalla.
+- **Botón MODELO** (verde, a la derecha del volumen): abre la pantalla **PRUEBA DEL MODELO**.
+
+### PRUEBA DEL MODELO
+
+Prueba en vivo del modelo de ML que corre en el ESP32 de la EMG (sketch `EMG_Modelo`). Normalmente la contracción la decide
+el **umbral de CAL**; solo dentro de esta pantalla la decide el **modelo** (la tortuga y las burbujas se mueven con él).
+
+1. **INICIO** → cuenta regresiva y 10 ciclos **DESCANSA** (azul) / **CONTRAE** (verde) de 3 s. Abajo se ve en vivo la decisión del modelo.
+2. La instrucción es la verdad de referencia: cada mensaje de la EMG (20 ms) se compara con la decisión del modelo
+   (sin calificar los primeros 0.5 s de cada fase). Resultado: matriz de confusión, exactitud, sensibilidad, especificidad, precisión, F1 y latencia.
+3. Se sube a Firestore, colección **`pruebas_modelo`**: métricas + línea de tiempo cada 200 ms (instrucción = etiqueta, decisión del modelo, RMS) para evaluar o re-entrenar.
+   Sin hotspot aparece **SUBIR OTRA VEZ**.
+4. **CONTINUAR** → selección de modo; la decisión vuelve al umbral y **CAL empieza sola** al entrar a REHABILITACIÓN o JUEGO.
+
+También se puede arrancar con `x` en el Serial Monitor (115200); el Serial imprime el resultado y la línea de tiempo en CSV (`PRUEBA_LINEA,...`).
+El modelo tiene un umbral fijo aprendido del dataset (RMS > 37.2 mV): CAL **no** lo cambia.
 
 En MODO JUEGO y REHABILITACIÓN:
 - **Panel EMG** (se puede arrastrar): barra RMS, umbral `−`/`+`, **CAL** (3 s relajado + 3 s apretando → umbral = reposo + 20 % de la diferencia; se apaga en reposo + 60 % del camino al umbral). Hacer CAL con cada niño al empezar. Tocarlo muestra la gráfica de 5 s.
@@ -130,26 +165,29 @@ Seguridad: sin datos de la EMG en 300 ms la señal se toma como cero; la tortuga
 | | `BALLENA_BAT_PIN`, `BALLENA_BAT_DIVIDER`, `BALLENA_BAT_V_FULL/EMPTY` | Batería de la ballena medida en la pantalla: GPIO10, divisor 100k/30k, 9.0 V = 100 %, 7.0 V = 0 % |
 | | `VOL_REAL_MAX` | Volumen real máximo (70 %) que corresponde al 100 % en pantalla |
 | | `ESPEJO_USB`, `ESPEJO_WIFI` | Espejo y toque desde la computadora por cable / por Wi-Fi (`false` = apagado) |
-| | `ESPEJO_WIFI_SSID`, `ESPEJO_WIFI_PASS` | Red propia del espejo sin cable (canal 1, el mismo de ESP-NOW) |
+| | `ESPEJO_WIFI_SSID`, `ESPEJO_WIFI_PASS` | Red propia del espejo sin cable (canal 6, el mismo de ESP-NOW) |
+| | `MODO_BTN_X/Y` | Posición del botón MODELO |
+| `prueba_modelo.h` | `PRUEBA_CICLOS`, `PRUEBA_FASE_MS`, `PRUEBA_MARGEN_MS`, `PRUEBA_COLECCION` | Prueba del modelo: 10 ciclos de 3 s, 0.5 s sin calificar, colección `pruebas_modelo` |
 | `emg.h` | `EMG_REMOTE` | `true` = la señal llega del ESP32 EMG por ESP-NOW |
 | | `EMG_DEFAULT_THRESHOLD_MV`, `EMG_MIN_ON_MS`, `EMG_MIN_OFF_MS`, `EMG_CAL_FRACTION`, `EMG_RELEASE_FRACTION`, `EMG_CAL_MIN_RATIO` | Umbral inicial (30 mV), tiempo para activar (120 ms) y para parar (80 ms), fracción de CAL (0.20, más chico = más sensible), apagado entre reposo y umbral (0.6), CAL válida si máximo > reposo × 1.3 |
 | `secrets.h` (no está en GitHub) | `FIRESTORE_WIFI_SSID/PASS` | Hotspot que usa ENVIAR |
 | `firestore_upload.h` | `FIRESTORE_PROJECT_ID`, `FIRESTORE_COLLECTION` | Proyecto y colección de Firestore |
-| `EMG_Emisor/EMG_Emisor.ino` | `EMG_PIN` | Entrada del circuito EMG (GPIO35) |
+| `EMG_Emisor/EMG_Emisor.ino` | `EMG_PIN` | Entrada del circuito EMG (D34) |
+| `Burbujas/Burbujas.ino` | `BURBUJAS_MIN_MS`, `BURBUJAS_MAX_MS`, `RAMPA_MS` | Burbujas mínimo 1 s, máximo 15 s seguidos, arranque suave del motor 0.8 s |
 | | `BAT_PIN` | Ya no se usa para la ballena (`-1`): la pantalla mide su propia pila |
 
 ## ESP-NOW (`motor_protocol.h`)
 
-Canal fijo **1**. El primer byte identifica el mensaje:
+Canal fijo **6**. El primer byte identifica el mensaje:
 
 | Magic | Mensaje | De → a | Periodo |
 |---|---|---|---|
-| `0x7A` | `MotorMsg` {cmd, speed} | Pantalla → Tortuga | cada 100 ms mientras se mueve |
+| `0x7A` | `MotorMsg` {cmd, speed} | Pantalla → Tortuga (las Burbujas lo escuchan) | cada 100 ms mientras se mueve |
 | `0x7B` | `TelemetryMsg` (batería) | Tortuga → Pantalla | 1 s |
-| `0x7C` | `EmgMsg` {RMS, pico, DC, flags} | ESP32 EMG → Pantalla | 20 ms |
+| `0x7C` | `EmgMsg` {RMS, pico, DC, flags} | ESP32 EMG → Pantalla | 20 ms. `flags`: bit0 saturado, bit1 calentando, bit2 = el modelo dice MOVER (`EMG_Modelo`) |
 | `0x7D` | `BallenaBatMsg` (batería) | ESP32 EMG → Pantalla | 1 s (se ignora si `BALLENA_BAT_PIN >= 0`) |
 
-Al cambiar este archivo, copiarlo igual a `EMG_Emisor/` y `Tortuga/` y volver a subir las tres placas.
+Al cambiar este archivo, copiarlo igual a `EMG_Emisor/`, `Tortuga/`, `Burbujas/` (y a `EMG_Modelo` del repo de ML) y volver a subir todas las placas.
 
 ## Wi-Fi para ENVIAR (Firestore)
 

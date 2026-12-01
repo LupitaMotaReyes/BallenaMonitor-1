@@ -42,6 +42,11 @@ void firestoreBegin();   // en setup(), despues de esp_now_init()
 // grabarMillis = millis() cuando se presiono GRABAR. false si ya esta enviando o no hay datos.
 bool firestoreStartUpload(const char *pacienteId, int sesionPaciente, uint32_t grabarMillis);
 
+// Sube un documento cualquiera a otra coleccion (por ejemplo "pruebas_modelo").
+// fieldsJson: {"fields": {...}} ya armado; "%FECHA%" se reemplaza por la fecha de fechaMillis.
+// mensajeOk: texto que se muestra al terminar bien. false si ya esta enviando.
+bool firestoreUploadDoc(const char *coleccion, const String &fieldsJson, uint32_t fechaMillis, const char *mensajeOk);
+
 FirestoreState firestoreState();
 bool firestoreBusy();
 bool firestoreHasUnsent();          // el ultimo envio fallo (ENVIAR otra vez = reintentar)

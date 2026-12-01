@@ -16,6 +16,7 @@
 #include <base64.h>
 #include <errno.h>
 #include "emg.h"             // adquisicion sEMG + deteccion de activacion
+#include "prueba_modelo.h"   // prueba en vivo del modelo ('x' en el Serial) -> Firestore "pruebas_modelo"
 #include "emg_panel.h"       // barra / grafica EMG en pantalla
 #include "session_log.h"     // GRABAR / ENVIAR (datos de la sesion)
 #include "ble_app.h"         // (opcional) Bluetooth con la aplicacion
@@ -94,11 +95,12 @@ static volatile uint8_t turtleBatteryPct = 0;
 
 // ---- Bateria de la ballena (pila de 9 V de la pantalla) ----
 // Se mide en la misma pantalla con un divisor de voltaje:
-//   + de la pila (despues del boton rojo = IN+ del regulador) -> 100k -> EXT_IO1 -> 30k -> GND
-//   EXT_IO1 = GPIO10 = pin 3 del conector "Extended IO" (cable amarillo del arnes)
+//   + de la pila (despues del boton rojo = IN+ del regulador) -> 100k -> GPIO10 -> 30k -> GND
+//   GPIO10 = EXT_IO1 = pin 3 del conector "Extended IO" (ADC1: funciona con Wi-Fi/ESP-NOW encendido).
+//   (GPIO11..14 son ADC2: comparten el ADC con el Wi-Fi y las lecturas fallan a veces)
 // BALLENA_BAT_PIN = -1: no se mide aqui; la manda el ESP32 de la EMG (BAT_PIN de EMG_Emisor).
 // Sin pila (solo USB) o sin divisor la lectura sale fuera de rango y se muestra "--".
-constexpr int BALLENA_BAT_PIN = 10;
+constexpr int BALLENA_BAT_PIN = 11;
 constexpr float BALLENA_BAT_DIVIDER = (100.0f + 30.0f) / 30.0f;   // (R arriba + R abajo) / R abajo
 constexpr float BALLENA_BAT_V_FULL = 9.0f;    // pila nueva
 constexpr float BALLENA_BAT_V_EMPTY = 7.0f;   // abajo de esto el regulador ya no da 5 V estables
@@ -114,8 +116,10 @@ static void onEspNowRecv(const esp_now_recv_info_t *info, const uint8_t *data, i
         EmgMsg m;
         memcpy(&m, data, sizeof(m));
         emgRemoteCountSeq(m.seq);
+        bool modelMover = (m.flags & EMG_FLAG_MODEL_MOVER) != 0;
         emgRemoteFeed(m.rms_x10 / 10.0f, m.peak_x10 / 10.0f, (float)m.input_mv, (m.flags & 1) != 0,
-                      (m.flags & 2) != 0);
+                      (m.flags & 2) != 0, modelMover);
+        pruebaFeed(modelMover, m.rms_x10 / 10.0f, (m.flags & 2) != 0);   // prueba en vivo del modelo
         return;
     }
     // 고래 배터리 (EMG ESP32 가 보냄, 어느 MAC 이든 받음)
@@ -226,9 +230,18 @@ static void ballenaBatLocalUpdate() {
     static float vFilt = 0;
     if (millis() - last < 500) return;
     last = millis();
+    // una lectura fallida da 0 -> se ignora (pasa en ADC2; en GPIO10 = ADC1 casi nunca)
     uint32_t acc = 0;
-    for (int i = 0; i < 8; i++) acc += analogReadMilliVolts(BALLENA_BAT_PIN);
-    const float v = acc / 8 / 1000.0f * BALLENA_BAT_DIVIDER;
+    int buenas = 0;
+    for (int i = 0; i < 8; i++) {
+        uint32_t r = analogReadMilliVolts(BALLENA_BAT_PIN);
+        if (r > 0) {
+            acc += r;
+            buenas++;
+        }
+    }
+    if (buenas < 4) return;   // casi todas fallaron: conservar el ultimo valor bueno
+    const float v = acc / buenas / 1000.0f * BALLENA_BAT_DIVIDER;
     if (v < 5.0f || v > 11.0f) {   // sin pila (solo USB) o sin divisor → "--" despues del timeout
         vFilt = 0;
         return;
@@ -1482,6 +1495,53 @@ static void createVolumeControl() {
 }
 // ==========================================
 
+// ==========================================
+// Boton MODELO (a la derecha del volumen, en todas las pantallas)
+// Abre la pantalla "PRUEBA DEL MODELO" (prueba_modelo.h): 10 contracciones guiadas que decide el
+// modelo del ESP32 EMG (EMG_Modelo), resultados y Firestore. Fuera de esa pantalla decide el UMBRAL (CAL).
+constexpr lv_coord_t MODO_BTN_X = VOL_BTN_X + VOL_BTN_W + 8;
+constexpr lv_coord_t MODO_BTN_Y = VOL_BTN_Y;
+constexpr lv_coord_t MODO_BTN_W = 92;
+constexpr lv_coord_t MODO_BTN_H = VOL_BTN_H;
+constexpr uint32_t MODO_COLOR_MODELO = 0x2E7D32;   // verde
+
+static void modoClickEvent(lv_event_t *e) {
+    pruebaScreenOpen();
+}
+
+static void createModoBtnOn(lv_obj_t *scr, int i) {
+    lv_obj_t *b = lv_btn_create(scr);
+    lv_obj_set_size(b, MODO_BTN_W, MODO_BTN_H);
+    lv_obj_set_pos(b, MODO_BTN_X, MODO_BTN_Y);
+    lv_obj_set_style_radius(b, 10, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(MODO_COLOR_MODELO), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(BALLENA_NEON), 0);
+    lv_obj_set_style_border_width(b, 2, 0);
+    lv_obj_set_style_shadow_width(b, 0, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_set_ext_click_area(b, 8);
+    lv_obj_add_event_cb(b, bubbleEvent, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(b, modoClickEvent, LV_EVENT_CLICKED, NULL);
+
+    lv_obj_t *l = lv_label_create(b);
+    lv_obj_set_style_text_color(l, lv_color_white(), 0);
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+    lv_label_set_text(l, "MODELO");
+    lv_obj_center(l);
+}
+
+// setup(): despues de ui_init() y antes de createConnPanel()
+static void createModoControl() {
+    lv_obj_t *screens[VOL_N] = {ui_INICIO, ui_CONEXION_BLUETOOTH, ui_SELECCION_DE_MODO,
+                                ui_MODO_JUEGO, ui_MODO_REHABILITACION, ui_RESUMEN_DE_SESSION};
+    for (int i = 0; i < VOL_N; i++) {
+        if (screens[i] != NULL) createModoBtnOn(screens[i], i);
+    }
+    pruebaScreenCreate();   // pantalla "PRUEBA DEL MODELO" (prueba_modelo.cpp)
+}
+// ==========================================
+
 // 3. 물리치료사 정답 버튼
 void Palomita(lv_event_t * e) {
     puntos++;               // 점수 1점 추가
@@ -2249,6 +2309,7 @@ static bool emgDriveAllowed(lv_obj_t *scr) {
     if (cs == CAL_REST || cs == CAL_SQUEEZE) return false;  // 보정 중에는 움직이지 않음
     if (scr == ui_MODO_JUEGO) return true;
     if (scr == ui_MODO_REHABILITACION) return !isGamePaused;
+    if (scr == pruebaScreen()) return pruebaRunning();   // PRUEBA DEL MODELO: solo mientras corre
     return false;  // 다른 화면에서는 절대 움직이지 않음
 }
 
@@ -2645,6 +2706,7 @@ void setup() {
     createTortugaBattery();   // 거북이 배터리 (코드로 그림, 배경 이미지의 거북이는 덮음)
     createBallenaBattery();   // 고래 배터리 (거북이 배터리 옆)
     createVolumeControl();    // 볼륨 버튼 + 볼륨 창 (고래 배터리 오른쪽)
+    createModoControl();      // boton MODELO / UMBRAL (a la derecha del volumen)
     updateBatteryUI();
 
     createEstopBanner();  // 비상정지 안내창 (평소에는 숨김)
@@ -2688,6 +2750,18 @@ void loop() {
     sessionLogLoop();
     if (USAR_BLUETOOTH_APP) bleAppLoop();
     firestoreResultUpdate();   // aviso "Enviado a la app" / error
+    pruebaLoop();              // pantalla PRUEBA DEL MODELO (DESCANSA / CONTRAE, resultado, Firestore)
+    {
+        // Despues de la prueba (CONTINUAR): CAL al entrar a REHABILITACION o JUEGO (ahi se ve el panel de CAL)
+        static bool calEspera = false;
+        if (!calEspera) calEspera = pruebaTomarCalPendiente();
+        lv_obj_t *s = lv_scr_act();
+        if (calEspera && (s == ui_MODO_JUEGO || s == ui_MODO_REHABILITACION)) {
+            calEspera = false;
+            emgStartCalibration();
+            showToast("Calibracion: primero RELAJA,\nluego APRIETA fuerte", 3000, 0x1E5AA8);
+        }
+    }
     canalEspNowGuardia();      // tortuga y EMG: siempre en el canal de ESP-NOW
     updateGrabarButton();
     updateConnPanel();

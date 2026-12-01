@@ -1,5 +1,6 @@
 // Ver emg.h
 #include "emg.h"
+#include "prueba_modelo.h"
 
 #include <Preferences.h>
 #include <esp_timer.h>
@@ -151,13 +152,35 @@ void emgRemoteCountSeq(uint8_t seq) {
   lastSeq = seq;
 }
 
-void emgRemoteFeed(float rmsMv, float pkMv, float inputMv, bool saturated, bool warming) {
+static volatile uint32_t modelMoverCount = 0;
+uint32_t emgModelMoverCount() { return modelMoverCount; }
+
+static volatile bool usarModelo = false;   // UMBRAL; el MODELO solo en la pantalla de la prueba
+bool emgUsarModelo() { return usarModelo; }
+void emgSetUsarModelo(bool on) {
+  if (on == usarModelo) return;
+  portENTER_CRITICAL(&emgMux);
+  usarModelo = on;
+  activeState = false;   // empezar limpio con el otro criterio
+  remoteAboveSince = remoteBelowSince = 0;
+  portEXIT_CRITICAL(&emgMux);
+  Serial.printf("[EMG] decide: %s\n", on ? "MODELO (EMG_Modelo)" : "umbral de la pantalla (CAL)");
+}
+
+void emgRemoteFeed(float rmsMv, float pkMv, float inputMv, bool saturated, bool warming, bool modelMover) {
   uint32_t now = millis();
   float thrOn = thresholdMv;
   float thrOff = releaseFor(thrOn);
+  if (modelMover) modelMoverCount = modelMoverCount + 1;
 
   portENTER_CRITICAL(&emgMux);
-  if (warming) {
+  if (usarModelo) {
+    // Decide el modelo del ESP32 EMG (ya trae su ventana de 250 ms: no hace falta histeresis aqui)
+    bool want = modelMover && !warming;
+    if (want && !activeState) pendingOnsetMs = now;
+    activeState = want;
+    remoteAboveSince = remoteBelowSince = 0;
+  } else if (warming) {
     activeState = false;
     remoteAboveSince = remoteBelowSince = 0;
   } else if (!activeState) {
@@ -390,6 +413,8 @@ void emgSerialUpdate() {
       Serial.printf("[EMG] plot %s\n", plotOn ? "ON" : "OFF");
     } else if (c == 'c' || c == 'C') {
       emgStartCalibration();
+    } else if (c == 'x' || c == 'X') {
+      pruebaStartOrCancel();   // prueba en vivo del modelo (prueba_modelo.h)
     } else if (c == 't' || c == 'T') {
       float v = Serial.parseFloat();
       if (v > 0) {
@@ -402,11 +427,19 @@ void emgSerialUpdate() {
         Serial.printf("[EMG] REMOTO: enlace %s, mensajes %lu, perdidos %lu\n", emgRemoteLinkOk() ? "OK" : "SIN DATOS",
                       (unsigned long)s.sampleCount, (unsigned long)emgRemoteLost());
       }
-      Serial.printf("[EMG] pin GPIO%d entrada=%d mV rms=%.1f mV umbral=%.1f mV apagado=%.1f mV reposo CAL=%.1f mV activo=%d saturado=%d muestras=%lu\n",
-                    EMG_PIN, s.rawCounts, (double)s.rmsMv, (double)emgThreshold(), (double)emgReleaseMv(),
+      char origen[24];
+      if (EMG_REMOTE) snprintf(origen, sizeof(origen), "ESP-NOW");
+      else snprintf(origen, sizeof(origen), "pin GPIO%d", EMG_PIN);
+      Serial.printf("[EMG] %s entrada=%d mV rms=%.1f mV umbral=%.1f mV apagado=%.1f mV reposo CAL=%.1f mV activo=%d saturado=%d muestras=%lu\n",
+                    origen, s.rawCounts, (double)s.rmsMv, (double)emgThreshold(), (double)emgReleaseMv(),
                     (double)savedRestMv, s.active, s.saturated,
                     (unsigned long)s.sampleCount);
-      Serial.println("[EMG] p = plot on/off | c = calibrar | t120 = umbral 120 mV | ? = estado");
+      if (EMG_REMOTE) {
+        Serial.printf("[EMG] decide: %s | decisiones MOVER del modelo recibidas: %lu\n",
+                      usarModelo ? "MODELO (EMG_Modelo)" : "umbral de la pantalla",
+                      (unsigned long)emgModelMoverCount());
+      }
+      Serial.println("[EMG] p = plot on/off | c = calibrar | t120 = umbral 120 mV | x = prueba del modelo | ? = estado");
     }
   }
 

@@ -30,6 +30,8 @@ static char message[160] = "";
 static String payload;            // JSON listo, con "%FECHA%" en lugar de la fecha
 static uint32_t payloadGrabarMs = 0;
 static bool unsent = false;
+static char coleccion[40] = FIRESTORE_COLLECTION;        // a donde va "payload"
+static char mensajeOk[64] = LV_SYMBOL_OK " Enviado a la app";
 
 static void setMsg(const char *m) {
   strncpy(message, m, sizeof(message) - 1);
@@ -225,7 +227,8 @@ static void task(void *arg) {
 
   // HTTPS necesita ~40 KB de RAM interna libre (mbedTLS). Se intenta hasta 3 veces.
   String url = "https://" FIRESTORE_HOST "/v1/projects/" FIRESTORE_PROJECT_ID
-               "/databases/(default)/documents/" FIRESTORE_COLLECTION;
+               "/databases/(default)/documents/";
+  url += coleccion;
   int code = -1;
   for (int intento = 1; intento <= 3 && code != 200 && code != 201; intento++) {
     Serial.printf("[NUBE] Intento %d: RAM interna libre %u, bloque mayor %u\n", intento,
@@ -268,8 +271,8 @@ static void task(void *arg) {
 
   if (code == 200 || code == 201) {
     unsent = false;
-    setMsg(LV_SYMBOL_OK " Enviado a la app");
-    Serial.printf("[NUBE] Envio exitoso (%u bytes)\n", (unsigned)body.length());
+    setMsg(mensajeOk);
+    Serial.printf("[NUBE] Envio exitoso a '%s' (%u bytes)\n", coleccion, (unsigned)body.length());
     state = FS_OK;
   } else {
     unsent = true;
@@ -361,9 +364,24 @@ bool firestoreStartUpload(const char *pacienteId, int sesionPaciente, uint32_t g
 
   payload = p;
   payloadGrabarMs = grabarMillis;
+  strncpy(coleccion, FIRESTORE_COLLECTION, sizeof(coleccion) - 1);
+  strncpy(mensajeOk, LV_SYMBOL_OK " Enviado a la app", sizeof(mensajeOk) - 1);
   unsent = true;   // hasta que termine bien
   Serial.printf("[NUBE] Sesion %s #%d lista: %lu muestras cada %lu ms\n", pacienteId, sesionPaciente,
                 (unsigned long)s.nOnda, (unsigned long)s.intervaloMs);
+  return startJob(JOB_UPLOAD);
+}
+
+bool firestoreUploadDoc(const char *col, const String &fieldsJson, uint32_t fechaMillis, const char *msgOk) {
+  if (busy) return false;
+  payload = fieldsJson;
+  payloadGrabarMs = fechaMillis;
+  strncpy(coleccion, col, sizeof(coleccion) - 1);
+  coleccion[sizeof(coleccion) - 1] = 0;
+  strncpy(mensajeOk, msgOk, sizeof(mensajeOk) - 1);
+  mensajeOk[sizeof(mensajeOk) - 1] = 0;
+  unsent = true;
+  Serial.printf("[NUBE] Documento para '%s' listo (%u bytes)\n", coleccion, (unsigned)payload.length());
   return startJob(JOB_UPLOAD);
 }
 

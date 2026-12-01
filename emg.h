@@ -19,6 +19,15 @@
 //         "EMG_Emisor"). La pantalla NO usa su ADC. (configuracion actual)
 // false = el circuito va directo al GPIO10 de la pantalla (conector Extended IO, pin 3).
 constexpr bool EMG_REMOTE = true;
+
+// Quien decide si hay contraccion (solo con EMG_REMOTE = true):
+// true  = el MODELO entrenado que corre en el ESP32 de la EMG (sketch EMG_Modelo del proyecto
+//         Machine-Learning-APP). Llega en EmgMsg.flags bit2 (FLAG_MODEL_MOVER), una decision cada 250 ms.
+// false = el umbral de la pantalla (CAL / t<mV>). Es lo normal: REHABILITACION y JUEGO usan siempre el UMBRAL.
+// El MODELO solo decide dentro de la pantalla "PRUEBA DEL MODELO" (boton MODELO, ver prueba_modelo.h).
+bool emgUsarModelo();
+void emgSetUsarModelo(bool on);
+constexpr uint8_t EMG_FLAG_MODEL_MOVER = 4;   // EmgMsg.flags bit2 (ver EMG_Modelo.ino)
 // Sin mensajes del ESP32 EMG durante este tiempo -> senal = 0 y "EMG sin conexion"
 // (la tortuga se detiene: falla segura)
 constexpr uint32_t EMG_REMOTE_TIMEOUT_MS = 300;
@@ -81,7 +90,9 @@ EmgSnapshot emgRead();
 
 // ---- Modo remoto (EMG_REMOTE = true) -------------------------------------------
 // Lo llama el callback de ESP-NOW al recibir un EmgMsg (ver motor_protocol.h).
-void emgRemoteFeed(float rmsMv, float peakMv, float inputMv, bool saturated, bool warming);
+// modelMover = EmgMsg.flags bit2 (decision del modelo). Se usa si emgUsarModelo() (boton MODELO).
+void emgRemoteFeed(float rmsMv, float peakMv, float inputMv, bool saturated, bool warming, bool modelMover);
+uint32_t emgModelMoverCount();   // mensajes con el bit del modelo en 1 (0 = el ESP32 EMG no corre el modelo)
 bool emgRemoteLinkOk();          // llegan mensajes del ESP32 EMG
 uint32_t emgRemoteLost();        // paquetes perdidos (segun seq)
 void emgRemoteCountSeq(uint8_t seq);
