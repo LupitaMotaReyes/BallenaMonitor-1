@@ -243,18 +243,7 @@ static void ballenaBatLocalUpdate() {
 }
 
 static void updateBallenaBattery() {
-<<<<<<< HEAD
     ballenaBatLocalUpdate();
-=======
-    // pila de 9 V medida por la propia pantalla (GPIO11, ver emg.h)
-    float bv;
-    uint8_t bp;
-    if (emgBallenaBattery(&bv, &bp)) {
-        ballenaBatteryMv = (uint16_t)lroundf(bv * 1000.0f);
-        ballenaBatteryPct = bp;
-        lastBallenaBatMs = millis();
-    }
->>>>>>> 45efd9e7abdce160a6be378e5367478b4158f10c
     static int lastShown = -2;
     bool fresh = lastBallenaBatMs != 0 && millis() - lastBallenaBatMs < BATTERY_TIMEOUT_MS;
     int pct = fresh ? ballenaBatteryPct : -1;
@@ -2572,7 +2561,7 @@ void setup() {
     // cuando SESSION_WIFI_AP = false) y antes de firestoreBegin (que toma la hora por el hotspot)
     espejoWifiBegin();
 
-    // EMG: la pantalla lee el circuito en GPIO10 y filtra la senal (ver emg.h, EMG_REMOTE = false)
+    // EMG: modo remoto = recibe del ESP32 EMG por ESP-NOW (ver emg.h, EMG_REMOTE)
     emgBegin();
     Serial.printf("[PANTALLA] MAC: %s  canal ESP-NOW %u\n", WiFi.macAddress().c_str(), ESPNOW_CHANNEL);
 
